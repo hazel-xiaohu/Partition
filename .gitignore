@@ -1,0 +1,26 @@
+# Build products
+*.o
+*.a
+*.so
+*.out
+*.log
+*.swp
+PanguLU_output_matrices
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Generated/runtime data
+matrix/
+data/
+results/
+outputs/
+*.mtx
+*.csv
+
+# Editors and crashes
+.vscode/
+.idea/
+core
+core.*

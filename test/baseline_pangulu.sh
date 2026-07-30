@@ -1,0 +1,9 @@
+./PanguLU -F ../matrix/56/apache2.mtx
+./PanguLU -F ../matrix/56/ASIC_680k.mtx
+./PanguLU -F ../matrix/56/inline_1.mtx
+./PanguLU -F ../matrix/56/audikw_1.mtx
+./PanguLU -F ../matrix/56/ldoor.mtx
+./PanguLU -F ../matrix/225/225/cage12.mtx
+./PanguLU -F ../matrix/225/225/offshore.mtx
+./PanguLU -F ../matrix/225/225/CoupCons3D.mtx
+./PanguLU -F ../matrix/56/boneS10.mtx
