@@ -1,0 +1,7 @@
+matrix,matrix_path,role,platform,overlap_current_calibration,overlap_current_profiling,overlap_gate_calibration
+lp1,/output/LBLU-main/matrix/56/lp1.mtx,final_external_test,H100_SXM_80GB,0,0,0
+af_shell4,/output/LBLU-main/matrix/56/af_shell4.mtx,final_external_test,H100_SXM_80GB,0,0,0
+tmt_sym,/output/LBLU-main/matrix/56/tmt_sym.mtx,final_external_test,H100_SXM_80GB,0,0,0
+rgg_n_2_19_s0,/output/LBLU-main/matrix/56/rgg_n_2_19_s0.mtx,final_external_test,H100_SXM_80GB,0,0,0
+coPapersDBLP,/output/LBLU-main/matrix/56/coPapersDBLP.mtx,final_external_test,H100_SXM_80GB,0,0,0
+mc2depi,/output/LBLU-main/matrix/56/mc2depi.mtx,final_external_test,H100_SXM_80GB,0,0,0

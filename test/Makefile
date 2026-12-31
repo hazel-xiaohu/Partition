@@ -1,18 +1,15 @@
 include ../make.inc
 
-EXE=PanguLU_output_matrices
+EXE = PanguLU_output_matrices
 
+.PHONY: all clean
 all: $(EXE)
 
+$(EXE): test.o ../lib/libpangulu.a Makefile ../make.inc
+	$(MPICPP) test.o ../lib/libpangulu.a $(MPICPPLINK) $(CUDA_LIB) $(METISFLAGS) -lpthread -lm -fopenmp -o $@
 
-$(EXE):test.o
-	$(MPICPP) test.o ../lib/libpangulu.a $(MPICPPLINK) -I../include -L. -lpthread -lm $(CUDA_INC) $(CUDA_LIB)  $(METISFLAGS) -fopenmp -o $(EXE)
-
-
-test.o:test.cpp
+test.o: test.cpp ../include/pangulu.h Makefile ../make.inc
 	$(MPICPP) $(MPICPPFLAGS) -c $< -o $@
 
-
 clean:
-	rm -f test.o $(EXE)
-
+	$(RM) test.o $(EXE)

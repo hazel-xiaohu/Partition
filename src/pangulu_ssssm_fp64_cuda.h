@@ -4,17 +4,38 @@
 #include "pangulu_common.h"
 #include "pangulu_cuda.h"
 
+#ifndef PANGULU_SSSSM_DENSE_ONLY
+#define PANGULU_SSSSM_DENSE_ONLY 1
+#endif
+
 void pangulu_ssssm_fp64_cuda(pangulu_Smatrix *A,
                                  pangulu_Smatrix *L,
                                  pangulu_Smatrix *U)
     {
+#if !PANGULU_SSSSM_DENSE_ONLY
 //    int n = A->row;
     int n = A->column;
     int nnz_a = A->columnpointer[n] - A->columnpointer[0];
 //    double sparsity_A = (double)nnz_a / (double)(n * n);
     double sparsity_A = (double)nnz_a / (double)(n * A->row);
+#endif
 
-#ifdef ADAPTIVE_KERNEL_SELECTION
+#if PANGULU_SSSSM_DENSE_ONLY
+
+    pangulu_ssssm_dense_cuda_kernel(A->column,
+                                    A->row,
+                                    U->columnpointer[A->column],
+                                    L->CUDA_rowpointer,
+                                    L->CUDA_columnindex,
+                                    L->CUDA_value,
+                                    U->CUDA_rowpointer,
+                                    U->CUDA_columnindex,
+                                    U->CUDA_value,
+                                    A->CUDA_rowpointer,
+                                    A->CUDA_columnindex,
+                                    A->CUDA_value);
+
+#elif defined(ADAPTIVE_KERNEL_SELECTION)
 
     if(sparsity_A < 0.001){
 //     pangulu_ssssm_cuda_kernel(A->row,

@@ -27,6 +27,7 @@ void pangulu_preprocess(pangulu_block_common *block_common,
     int_32t Q = block_common->Q;
 //    int_32t NB = block_common->NB;
     int_32t block_length = block_common->block_length;
+    const int partition_threads = pangulu_partition_cpu_threads(block_length);
     int_t *grid_process_id = (int_t *)pangulu_malloc(sizeof(int_t) * P * Q);
     int_t *level_task_rank_id = (int_t *)pangulu_malloc(sizeof(int_t) * (P * Q) * block_length);
 
@@ -66,10 +67,10 @@ void pangulu_preprocess(pangulu_block_common *block_common,
     {
 //    int n = matrix->row; 
         ptr=block_common->ptr;
-        for(int i = 0; i < block_length; i++) 
+        for(int i = 0; i < block_length; i++)
         {
             block_size[i] = ptr[i+1] - ptr[i];
-            printf("block_size[%d]=%d\n",i,block_size[i]);
+            if (pangulu_log_verbose()) printf("block_size[%d]=%d\n",i,block_size[i]);
         }
         block_common->block_size = block_size;
         
@@ -96,10 +97,9 @@ void pangulu_preprocess(pangulu_block_common *block_common,
 //           }
 //       }
        
+#pragma omp parallel for num_threads(partition_threads) schedule(static)
      for(int i = 0; i < block_length; i++) {
-       for(int j = ptr[i]; j < ptr[i+1]; j++) {
-         block_row[j] = i;
-       }
+       for(int j = ptr[i]; j < ptr[i+1]; j++) block_row[j] = i;
      }
      block_Smatrix->block_row = block_row;
      block_Smatrix->block_col = block_row;
@@ -112,26 +112,9 @@ void pangulu_preprocess(pangulu_block_common *block_common,
         
 #endif
 
-        long long int calculate_sum = 0;
-        int_t *tmp_index = (int_t *)pangulu_malloc(sizeof(int_t) * (N + 5));
-        for (int_t i = 0; i < N; i++)
-        {
-            tmp_index[i] = 1;
-        }
-        for (int_t i = 0; i < N; i++)
-        {
-            for (int_t j = U_symbolic_rowptr[i]; j < U_symbolic_rowptr[i + 1]; j++)
-            {
-                tmp_index[U_symbolic_colidx[j]]++;
-            }
-        }
-        for (int_t i = 0; i < N; i++)
-        {
-            calculate_sum += (tmp_index[i] * (L_symbolic_rowptr[i + 1] - L_symbolic_rowptr[i]));
-        }
-        printf("Flops: %lld \n", calculate_sum * 2);
-        free(tmp_index);
-        FLOP = calculate_sum * 2;
+        /* Reuse the FLOP total produced with symbolic L/U; avoid a second
+         * full U scan and the N-sized tmp_index allocation. */
+        if (pangulu_log_verbose()) printf("Flops: %ld \n", FLOP);
 #ifdef READ_BINARY_BLOCK
 
         }
@@ -231,60 +214,27 @@ void pangulu_preprocess(pangulu_block_common *block_common,
             }
 
 #ifdef SYMBOLIC
-            // change begin
-#pragma omp parallel for num_threads(PANGU_OMP_NUM_THREADS)
-            for (int_t i = 0; i < N; i++)
+            /* Each thread owns complete block rows, so all cell and diagonal
+             * counters have a single writer and require no atomics. */
+#pragma omp parallel for num_threads(partition_threads) schedule(dynamic,1)
+            for (int_t br = 0; br < block_length; br++)
             {
-                for (int_t j = L_symbolic_rowptr[i]; j < L_symbolic_rowptr[i + 1]; j++)
+                for (int_t i = ptr[br]; i < ptr[br + 1]; i++)
                 {
-//                    int_t block_row = i / NB;
-//                    int_t block_col = (L_symbolic_colidx[j]) / NB;
-//                    int_t block_row = binarysearch_interval(ptr,0,block_length,i);
-//                    int_t block_col = binarysearch_interval(ptr,0,block_length,L_symbolic_colidx[j]);
-
-                    int_t block_row = block_Smatrix->block_row[i];
-                    int_t block_col = block_Smatrix->block_col[L_symbolic_colidx[j]];
-                    block_Smatrix_nnzA_num[block_row * block_length + block_col]++;
-                    if (block_row == block_col)
+                    for (int_t j = L_symbolic_rowptr[i]; j < L_symbolic_rowptr[i + 1]; j++)
                     {
-                        if (i >= L_symbolic_colidx[j])
-                        {
-                            block_Smatrix_non_zero_vector_L[block_row]++;
-                        }
-                        if (i <= L_symbolic_colidx[j])
-                        {
-                            block_Smatrix_non_zero_vector_U[block_col]++;
-                        }
+                        int_t bc = block_Smatrix->block_col[L_symbolic_colidx[j]];
+                        block_Smatrix_nnzA_num[br * block_length + bc]++;
+                        if (br == bc) { if (i >= L_symbolic_colidx[j]) block_Smatrix_non_zero_vector_L[br]++; if (i <= L_symbolic_colidx[j]) block_Smatrix_non_zero_vector_U[bc]++; }
+                    }
+                    for (int_t j = U_symbolic_rowptr[i]; j < U_symbolic_rowptr[i + 1]; j++)
+                    {
+                        int_t bc = block_Smatrix->block_col[U_symbolic_colidx[j]];
+                        block_Smatrix_nnzA_num[br * block_length + bc]++;
+                        if (br == bc) { if (i >= U_symbolic_colidx[j]) block_Smatrix_non_zero_vector_L[br]++; if (i <= U_symbolic_colidx[j]) block_Smatrix_non_zero_vector_U[bc]++; }
                     }
                 }
             }
-            for (int_t i = 0; i < N; i++)
-            {
-                for (int_t j = U_symbolic_rowptr[i]; j < U_symbolic_rowptr[i + 1]; j++)
-                {
-//                    int_t block_row = i / NB;
-//                    int_t block_col = (U_symbolic_colidx[j]) / NB;
-//                    int_t block_row = binarysearch_interval(ptr,0,block_length,i);
-//                    int_t block_col = binarysearch_interval(ptr,0,block_length,U_symbolic_colidx[j]);
-                    int_t block_row = block_Smatrix->block_row[i];
-                    int_t block_col = block_Smatrix->block_col[U_symbolic_colidx[j]];
-
-                    block_Smatrix_nnzA_num[block_row * block_length + block_col]++;
-                    if (block_row == block_col)
-                    {
-                        if (i >= U_symbolic_colidx[j])
-                        {
-                            block_Smatrix_non_zero_vector_L[block_row]++;
-                        }
-                        if (i <= U_symbolic_colidx[j])
-                        {
-                            block_Smatrix_non_zero_vector_U[block_col]++;
-                        }
-                    }
-                }
-            }
-
-            // change end
 #else
         for (int_t i = 0; i < N; i++)
         {
@@ -534,44 +484,27 @@ void pangulu_preprocess(pangulu_block_common *block_common,
             }
 
 #ifdef SYMBOLIC
-
-#pragma omp parallel for num_threads(PANGU_OMP_NUM_THREADS)
-            // change begin
-            for (int_t i = 0; i < N; i++)
+            /* Column counts are also partitioned by output block row.  A
+             * thread never updates another thread's block-column array. */
+#pragma omp parallel for num_threads(partition_threads) schedule(dynamic,1)
+            for (int_t br = 0; br < block_length; br++)
             {
-                for (int_t j = L_symbolic_rowptr[i]; j < L_symbolic_rowptr[i + 1]; j++)
+                for (int_t i = ptr[br]; i < ptr[br + 1]; i++)
                 {
-//                    int_t block_row = i / NB;
-//                    int_t block_col = (L_symbolic_colidx[j]) / NB;
-//                    save_block_Smatrix_columnpointer[save_block_Smatrix_nnzA_num[block_row * block_length + block_col] * (NB + 1) + (L_symbolic_colidx[j]) % NB + 1]++;
-//                    int_t block_row = binarysearch_interval(ptr,0,block_length,i);
-//                    int_t block_col = binarysearch_interval(ptr,0,block_length,L_symbolic_colidx[j]);
-
-                    int_t block_row = block_Smatrix->block_row[i];
-                    int_t block_col = block_Smatrix->block_col[L_symbolic_colidx[j]];
-		    int_t cur_block_colidx = (L_symbolic_colidx[j] - ptr[block_col])%block_size[block_col];
-                    save_block_Smatrix_columnpointer[save_block_Smatrix_nnzA_num[block_row * block_length + block_col] * (max_value + 1) + cur_block_colidx + 1]++;
+                    for (int_t j = L_symbolic_rowptr[i]; j < L_symbolic_rowptr[i + 1]; j++)
+                    {
+                        int_t bc = block_Smatrix->block_col[L_symbolic_colidx[j]];
+                        int_t local_col = L_symbolic_colidx[j] - ptr[bc];
+                        save_block_Smatrix_columnpointer[save_block_Smatrix_nnzA_num[br * block_length + bc] * (max_value + 1) + local_col + 1]++;
+                    }
+                    for (int_t j = U_symbolic_rowptr[i]; j < U_symbolic_rowptr[i + 1]; j++)
+                    {
+                        int_t bc = block_Smatrix->block_col[U_symbolic_colidx[j]];
+                        int_t local_col = U_symbolic_colidx[j] - ptr[bc];
+                        save_block_Smatrix_columnpointer[save_block_Smatrix_nnzA_num[br * block_length + bc] * (max_value + 1) + local_col + 1]++;
+                    }
                 }
             }
-
-#pragma omp parallel for num_threads(PANGU_OMP_NUM_THREADS)
-            for (int_t i = 0; i < N; i++)
-            {
-                for (int_t j = U_symbolic_rowptr[i]; j < U_symbolic_rowptr[i + 1]; j++)
-                {
-//                    int_t block_row = i / NB;
-//                    int_t block_col = (U_symbolic_colidx[j]) / NB;
-//                    save_block_Smatrix_columnpointer[save_block_Smatrix_nnzA_num[block_row * block_length + block_col] * (NB + 1) + (U_symbolic_colidx[j]) % NB + 1]++;
-//                    
-                    int_t block_row = block_Smatrix->block_row[i];
-                    int_t block_col = block_Smatrix->block_col[U_symbolic_colidx[j]];
-//                    int_t block_row = binarysearch_interval(ptr,0,block_length,i);
-//                    int_t block_col = binarysearch_interval(ptr,0,block_length,U_symbolic_colidx[j]);
-		    int_t cur_block_colidx = (U_symbolic_colidx[j] - ptr[block_col])%block_size[block_col];
-                    save_block_Smatrix_columnpointer[save_block_Smatrix_nnzA_num[block_row * block_length + block_col] * (max_value + 1) + cur_block_colidx + 1]++;
-                }
-            }
-            // change end
 
 #else
         for (int_t i = 0; i < N; i++)
@@ -584,6 +517,7 @@ void pangulu_preprocess(pangulu_block_common *block_common,
             }
         }
 #endif
+#pragma omp parallel for num_threads(partition_threads) schedule(static)
             for (int_t i = 0; i < A_nnz_rowpointer_num; i++)
             {
 //                int_t *now_Smatrix = save_block_Smatrix_columnpointer + i * (NB + 1);
@@ -596,9 +530,11 @@ void pangulu_preprocess(pangulu_block_common *block_common,
 #ifdef SYMBOLIC
             // change begin
 
-#pragma omp parallel for num_threads(PANGU_OMP_NUM_THREADS)
-            for (int_t i = 0; i < N; i++)
+#pragma omp parallel for num_threads(partition_threads) schedule(dynamic,1)
+            for (int_t br = 0; br < block_length; br++)
             {
+                for (int_t i = ptr[br]; i < ptr[br + 1]; i++)
+                {
                 int_t now_symbolic_index = symbolic_Smatrix->rowpointer[i];
                 int_t max_index = symbolic_Smatrix->rowpointer[i + 1];
                 for (int_t j = U_symbolic_rowptr[i]; j < U_symbolic_rowptr[i + 1]; j++)
@@ -692,6 +628,7 @@ void pangulu_preprocess(pangulu_block_common *block_common,
                         printf("%d ", symbolic_Smatrix->columnindex[j]);
                     }
                     printf("\n");
+                }
                 }
             }
 
@@ -1515,8 +1452,8 @@ void pangulu_preprocess(pangulu_block_common *block_common,
   
     if(rank==0){
 	    int_t sum = symbolic_Smatrix->nnz;
-	    printf("nnz = %ld\n",sum);
-	    printf("block_num = %d\n",A_nnz_rowpointer_num);
+            if (pangulu_log_verbose()) printf("nnz = %ld\n",sum);
+            if (pangulu_log_verbose()) printf("block_num = %ld\n",A_nnz_rowpointer_num);
 	    double average = sum/A_nnz_rowpointer_num;
 	    double diversity = 0;
 
@@ -1524,7 +1461,7 @@ void pangulu_preprocess(pangulu_block_common *block_common,
                 //pangulu_display_pangulu_Smatrix_CSC(Big_Smatrix_value[i]);
 		diversity += (Big_Smatrix_value[i]->nnz - average) * (Big_Smatrix_value[i]->nnz - average);
             }
-	    printf("Block diversity = %.6f\n",sqrt(diversity/A_nnz_rowpointer_num)*A_nnz_rowpointer_num/sum);
+            if (pangulu_log_verbose()) printf("Block diversity = %.6f\n",sqrt(diversity/A_nnz_rowpointer_num)*A_nnz_rowpointer_num/sum);
     } 
 
     int_t *tmp_save_block_num = (int_t *)pangulu_malloc(sizeof(int_t) * block_length * block_length);

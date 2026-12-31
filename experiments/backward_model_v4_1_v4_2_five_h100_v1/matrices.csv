@@ -1,0 +1,6 @@
+matrix,matrix_path,role,platform
+af_shell4,/output/LBLU-main/matrix/56/af_shell4.mtx,final_external_test,H100_SXM_80GB
+lp1,/output/LBLU-main/matrix/56/lp1.mtx,final_external_test,H100_SXM_80GB
+mc2depi,/output/LBLU-main/matrix/56/mc2depi.mtx,final_external_test,H100_SXM_80GB
+rgg_n_2_19_s0,/output/LBLU-main/matrix/56/rgg_n_2_19_s0.mtx,final_external_test,H100_SXM_80GB
+tmt_sym,/output/LBLU-main/matrix/56/tmt_sym.mtx,final_external_test,H100_SXM_80GB

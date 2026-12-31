@@ -23,18 +23,22 @@ void  pangulu_spmv_cpu_choumi(pangulu_Smatrix *S,pangulu_vector *X,pangulu_vecto
 
 void pangulu_spmv_cpu_xishu(pangulu_Smatrix *S,pangulu_vector *X,pangulu_vector *B,int_t vector_number)
 {
-    int_t m=S->row;  
+    int_t m=S->row;
+    int_t n=S->column;
     int_t *csrRowPtr_tmp=S->rowpointer;
     int_32t *csrColIdx_tmp=S->columnindex;
     calculate_type *csrVal_tmp=S->value;
     for(int_t vector_index=0;vector_index<vector_number;vector_index++){
-        calculate_type *x=X->value+vector_index*m;
+        calculate_type *x=X->value+vector_index*n;
         calculate_type *y=B->value+vector_index*m;
 	    for (int_t i = 0; i < m; i++)
 	    {
 		    for (int_t j = csrRowPtr_tmp[i]; j < csrRowPtr_tmp[i + 1]; j++)
 		    {
-			    y[i] += csrVal_tmp[j] * x[csrColIdx_tmp[j]];
+                int_32t col = csrColIdx_tmp[j];
+                if (col >= 0 && col < n) {
+                    y[i] += csrVal_tmp[j] * x[col];
+                }
 		    }
 	    }
     }
@@ -42,19 +46,22 @@ void pangulu_spmv_cpu_xishu(pangulu_Smatrix *S,pangulu_vector *X,pangulu_vector 
 
 void pangulu_spmv_cpu_xishu_csc(pangulu_Smatrix *S,pangulu_vector *X,pangulu_vector *B,int_t vector_number)
 {
-    int_t m=S->row;  
+    int_t m=S->row;
+    int_t n=S->column;
     int_t *csccolumnPtr_tmp=S->columnpointer;
     int_32t *cscrowIdx_tmp=S->rowindex;
     calculate_type *cscVal_tmp=S->value_CSC;
     for(int_t vector_index=0;vector_index<vector_number;vector_index++){
-        calculate_type *x=X->value+vector_index*m;
+        calculate_type *x=X->value+vector_index*n;
         calculate_type *y=B->value+vector_index*m;
-	    for (int_t i = 0; i < m; i++)
+        for (int_t i = 0; i < n; i++)
 	    {
 		    for (int_t j = csccolumnPtr_tmp[i]; j < csccolumnPtr_tmp[i + 1]; j++)
 		    {
                 int_32t row=cscrowIdx_tmp[j];
-			    y[row] += cscVal_tmp[j] * x[i];
+                if (row >= 0 && row < m) {
+                    y[row] += cscVal_tmp[j] * x[i];
+                }
 		    }
 	    }
     }

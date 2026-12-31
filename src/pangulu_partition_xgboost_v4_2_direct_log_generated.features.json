@@ -1,0 +1,83 @@
+{
+  "schema": "profile29_direct_log_xgboost_ABCD_deploy_v1",
+  "mode": "plain",
+  "hardware_id": "H100_SXM_80GB",
+  "target": "log1p(label_time_ms)",
+  "prediction": "expm1(raw_prediction)",
+  "input_dir": "/output/Profiliing/artifacts/platforms/H100_SXM_80GB/profile29_hard5_v1/model_ready_v4_1_profile29",
+  "targets": {
+    "GETRF": {
+      "rows": 14407,
+      "matrices": 29,
+      "features": [
+        "replay_main_dimension",
+        "replay_nnz_input_0",
+        "replay_operation_count_v2",
+        "replay_input_0_col_nnz_max",
+        "replay_input_0_col_nnz_mean",
+        "replay_input_0_col_nnz_std_derived"
+      ],
+      "model": "/output/Profiliing/artifacts/platforms/H100_SXM_80GB/profile29_hard5_v1/plain_vs_matrix_balanced_abcd_matrix5fold/deploy_models/GETRF.plain.direct_log_xgboost_ABCD.json",
+      "weight_formula": "none"
+    },
+    "GESSM": {
+      "rows": 68631,
+      "matrices": 29,
+      "features": [
+        "replay_main_dimension",
+        "replay_nnz_input_0",
+        "replay_nnz_input_1",
+        "replay_operation_count_v2",
+        "replay_input_0_col_nnz_max",
+        "replay_input_1_col_nnz_max",
+        "replay_input_0_col_nnz_mean",
+        "replay_input_1_col_nnz_mean",
+        "replay_input_0_col_nnz_std_derived",
+        "replay_input_1_col_nnz_std_derived"
+      ],
+      "model": "/output/Profiliing/artifacts/platforms/H100_SXM_80GB/profile29_hard5_v1/plain_vs_matrix_balanced_abcd_matrix5fold/deploy_models/GESSM.plain.direct_log_xgboost_ABCD.json",
+      "weight_formula": "none"
+    },
+    "TSTRF": {
+      "rows": 68631,
+      "matrices": 29,
+      "features": [
+        "replay_main_dimension",
+        "replay_nnz_input_0",
+        "replay_nnz_input_1",
+        "replay_operation_count_v2",
+        "replay_input_0_row_nnz_max",
+        "replay_input_1_row_nnz_max",
+        "replay_input_0_row_nnz_mean",
+        "replay_input_1_row_nnz_mean",
+        "replay_input_0_row_nnz_std_derived",
+        "replay_input_1_row_nnz_std_derived"
+      ],
+      "model": "/output/Profiliing/artifacts/platforms/H100_SXM_80GB/profile29_hard5_v1/plain_vs_matrix_balanced_abcd_matrix5fold/deploy_models/TSTRF.plain.direct_log_xgboost_ABCD.json",
+      "weight_formula": "none"
+    },
+    "SSSSM_dense": {
+      "rows": 453431,
+      "matrices": 29,
+      "features": [
+        "replay_main_dimension",
+        "replay_nnz_input_0",
+        "replay_nnz_input_1",
+        "replay_nnz_input_2",
+        "replay_operation_count_v2",
+        "replay_input_0_col_nnz_max",
+        "replay_input_1_col_nnz_max",
+        "replay_input_2_col_nnz_max",
+        "replay_input_0_col_nnz_mean",
+        "replay_input_1_col_nnz_mean",
+        "replay_input_2_col_nnz_mean",
+        "replay_input_0_col_nnz_std_derived",
+        "replay_input_1_col_nnz_std_derived",
+        "replay_input_2_col_nnz_std_derived"
+      ],
+      "model": "/output/Profiliing/artifacts/platforms/H100_SXM_80GB/profile29_hard5_v1/plain_vs_matrix_balanced_abcd_matrix5fold/deploy_models/SSSSM_dense.plain.direct_log_xgboost_ABCD.json",
+      "weight_formula": "none"
+    }
+  },
+  "header": "/output/Profiliing/artifacts/platforms/H100_SXM_80GB/profile29_hard5_v1/plain_vs_matrix_balanced_abcd_matrix5fold/deploy_models/pangulu_partition_xgb_v4_2_ABCD_plain.h"
+}

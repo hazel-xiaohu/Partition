@@ -1,23 +1,24 @@
-all:
-	make clean
-	(cd src; make)
-	(cd lib; make)
-	(cd test; make)
-#	(cd kernel_test; make)
+.PHONY: all src lib test check kernel_test clean
+
+all: test
+
 src:
-	(cd src; make)
+	$(MAKE) -C src
 
-lib:
-	(cd lib; make)
+lib: src
+	$(MAKE) -C lib
 
-test:
-	(cd test; make)
+test: lib
+	$(MAKE) -C test
+
+check: test
+	python3 test/check_partition.py
 
 kernel_test:
-	(cd kernel_test; make)
+	$(MAKE) -C kernel_test
 
 clean:
-	(cd src; make clean)
-	(cd lib; make clean)
-	(cd test; make clean)
-#	(cd kernel_test; make clean)
+	$(MAKE) -C kernel_test clean
+	$(MAKE) -C test clean
+	$(MAKE) -C lib clean
+	$(MAKE) -C src clean

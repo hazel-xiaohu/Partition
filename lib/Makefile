@@ -1,10 +1,10 @@
 include ../make.inc
 
+.PHONY: all clean
 all: libpangulu.a
 
+libpangulu.a: ../src/pangulu.o ../src/pangulu_cuda.o
+	$(AR) rcs $@ $^
 
-libpangulu.a:
-	ar -rv -o $@ ../src/pangulu.o ../src/pangulu_cuda.o
-	- ranlib $@
 clean:
-	rm -f libpangulu.a
+	$(RM) libpangulu.a

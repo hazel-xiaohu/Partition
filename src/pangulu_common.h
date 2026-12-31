@@ -1,4 +1,3 @@
-// Output matrix blocks from 16 matrices to files
 #ifndef PANGULU_COMMON_H
 #define PANGULU_COMMON_H
 
@@ -22,10 +21,9 @@
 // #define OUTPUT_MATRICES //Only in 1 process
 
 #ifdef OUTPUT_MATRICES
-#define OUTPUT_FILE "/openbayes/home/LBLU-main/kernel_test/test/test_matrices"
+#ifndef OUTPUT_FILE
+#define OUTPUT_FILE "kernel_test/test/test_matrices"
 #endif
-
-#ifdef OUTPUT_MATRICES
 extern int ssssm_number;
 extern int getrf_number;
 extern int gessm_number;
@@ -60,6 +58,12 @@ extern int tstrf_number;
 #endif
 
 #include <omp.h>
+
+static inline int pangulu_log_verbose(void)
+{
+    const char *e = getenv("PANGULU_LOG_VERBOSE");
+    return e && *e && strcmp(e, "0") != 0;
+}
 
 typedef int64_t int_t;
 typedef int32_t int_32t;

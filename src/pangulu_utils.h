@@ -12,6 +12,7 @@
 #include "pangulu_malloc.h"
 #include "pangulu_partition_model.h"
 #include "pangulu_partition_symbolic_features.h"
+#include "pangulu_partition_greedy_v1.h"
 
 #ifdef GPU_OPEN
 #include "pangulu_cuda_interface.h"
@@ -103,6 +104,8 @@
         common->sum_rank_size = size;
         common->omp_thread = 1;
         common->file_name = NULL;
+        common->cut_num = 0;
+        common->cut_pos = NULL;
         while ((c = getopt(ARGC, ARGV, "F:O:N:P:")) != EOF)
         {
             switch (c)
@@ -120,7 +123,7 @@
 		common->cut_num = atoi(optarg);
 		continue;            
       	    case 'P':
-    if (common->cut_num > 0)
+    if (common->cut_num >= 0)
     {
         common->cut_pos = 
             (int_t *)pangulu_malloc(
@@ -1656,19 +1659,28 @@ int pangulu_selectpoint(int global_n,int origin,int n1,const int_t *lp,const idx
  /* GETRF outputs are the symbolic L/U factors, not empty placeholder views. */
  pp_capture(PANGULU_PARTITION_GETRF,&a1,0,0,&l1,&u1,&f1);pp_capture(PANGULU_PARTITION_GETRF,&a2,0,0,&l2,&u2,&f2);
  pp_capture(PANGULU_PARTITION_GESSM,&ug,&l1,0,&ug,0,&fg);pp_capture(PANGULU_PARTITION_TSTRF,&lt,&u1,0,&lt,0,&ft);
- pp_capture(PANGULU_PARTITION_SSSSM_SPARSE,&a2,&lt,&ug,&a2,0,&fs);
+ pp_capture(PANGULU_PARTITION_SSSSM_DENSE,&a2,&lt,&ug,&a2,0,&fs);
  if(suffix_hit)fw=pangulu_suffix_getrf_cache;else pp_capture(PANGULU_PARTITION_GETRF,&aw,0,0,&lw,&uw,&fw);
  pangulu_suffix_getrf_cache=f2;pangulu_suffix_cache_valid=1;pangulu_suffix_cache_n=global_n;pangulu_suffix_cache_origin=cut;pangulu_suffix_cache_lp=lp;pangulu_suffix_cache_up=up;
  pangulu_partition_stages.capture+=ppv_clock_seconds()-pp_stage_t;
  {
   pp_stage_t=ppv_clock_seconds();
-  enum pangulu_partition_kernel sk=fs.value[PPF_DENSITY_INPUT_0]>=0.001?PANGULU_PARTITION_SSSSM_DENSE:PANGULU_PARTITION_SSSSM_SPARSE;
-  double twhole=pangulu_partition_predict_ms(PANGULU_PARTITION_GETRF,&fw);
-  double tg1=pangulu_partition_predict_ms(PANGULU_PARTITION_GETRF,&f1);
-  double tg2=pangulu_partition_predict_ms(PANGULU_PARTITION_GETRF,&f2);
-  double tge=pangulu_partition_predict_ms(PANGULU_PARTITION_GESSM,&fg);
-  double tts=pangulu_partition_predict_ms(PANGULU_PARTITION_TSTRF,&ft);
-  double tss=pangulu_partition_predict_ms(sk,&fs);
+  enum pangulu_partition_kernel sk=PANGULU_SSSSM_DENSE_ONLY?
+   PANGULU_PARTITION_SSSSM_DENSE:
+   (fs.value[PPF_DENSITY_INPUT_0]>=0.001?
+    PANGULU_PARTITION_SSSSM_DENSE:PANGULU_PARTITION_SSSSM_SPARSE);
+  pangulu_partition_task_interval iwhole=pangulu_partition_interval(origin,end,origin,end,&fw);
+  pangulu_partition_task_interval i1=pangulu_partition_interval(origin,cut,origin,cut,&f1);
+  pangulu_partition_task_interval i2=pangulu_partition_interval(cut,end,cut,end,&f2);
+  pangulu_partition_task_interval ige=pangulu_partition_interval(origin,cut,cut,end,&fg);
+  pangulu_partition_task_interval its=pangulu_partition_interval(cut,end,origin,cut,&ft);
+  pangulu_partition_task_interval iss=pangulu_partition_interval(cut,end,cut,end,&fs);
+  double twhole=predict_task(PANGULU_PARTITION_GETRF,&iwhole);
+  double tg1=predict_task(PANGULU_PARTITION_GETRF,&i1);
+  double tg2=predict_task(PANGULU_PARTITION_GETRF,&i2);
+  double tge=predict_task(PANGULU_PARTITION_GESSM,&ige);
+  double tts=predict_task(PANGULU_PARTITION_TSTRF,&its);
+  double tss=predict_task(sk,&iss);
   pangulu_partition_stages.predict+=ppv_clock_seconds()-pp_stage_t;pp_stage_t=ppv_clock_seconds();
   pangulu_partition_plan_cost no_cut=pangulu_partition_no_cut_cost(twhole,&fw);
   pangulu_partition_plan_cost cut_cost=pangulu_partition_cut_cost(tg1,tg2,tge,tts,tss,&f1,&f2,&fg,&ft,&fs,sk);

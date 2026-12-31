@@ -1,0 +1,13 @@
+matrix,group,matrix_path,role,overlap_v4_profiling
+lp1,LPnetlib,/output/LBLU-main/matrix/56/lp1.mtx,independent_test,0
+af_shell4,Schenk_AFE,/output/LBLU-main/matrix/56/af_shell4.mtx,independent_test,0
+tmt_sym,CEMW,/output/LBLU-main/matrix/56/tmt_sym.mtx,independent_test,0
+rgg_n_2_19_s0,DIMACS10,/output/LBLU-main/matrix/56/rgg_n_2_19_s0.mtx,independent_test,0
+mc2depi,Quaglino,/output/LBLU-main/matrix/56/mc2depi.mtx,independent_test,0
+vibrobox,Cote,/output/Partition/artifacts/external_nb_allowlist_v1/matrices/vibrobox.mtx,independent_test,0
+lhr17c,Mallya,/output/Partition/artifacts/external_nb_allowlist_v1/matrices/lhr17c.mtx,independent_test,0
+TEM27623,Guettel,/output/Partition/artifacts/external_nb_allowlist_v1/matrices/TEM27623.mtx,independent_test,0
+viscorocks,Mancktelow,/output/Partition/artifacts/external_nb_allowlist_v1/matrices/viscorocks.mtx,independent_test,0
+ABACUS_shell_ud,Puri,/output/Partition/artifacts/external_nb_allowlist_v1/matrices/ABACUS_shell_ud.mtx,independent_test,0
+imagesensor,VLSI,/output/Partition/artifacts/external_nb_allowlist_v1/matrices/imagesensor.mtx,independent_test,0
+delaunay_n17,DIMACS10,/output/Partition/artifacts/external_nb_allowlist_v1/matrices/delaunay_n17.mtx,independent_test,0

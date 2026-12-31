@@ -14,6 +14,9 @@ void pangulu_sptrsv_preprocess(pangulu_block_common *block_common,
     int_32t P=block_common->P;
     int_32t Q=block_common->Q;
     int_32t NB=block_common->NB;
+    // update by huz
+    int_32t *block_size = block_common->block_size;
+    // ================================
     int_32t block_length=block_common->block_length;
     int_32t rank_row_length=block_common->rank_row_length;
     int_32t rank_col_length=block_common->rank_col_length;               
@@ -26,29 +29,41 @@ void pangulu_sptrsv_preprocess(pangulu_block_common *block_common,
         }
         for(int_t i=0;i<block_length;i++){
             int_t diagonal_rank=calculate_diagonal_rank(i,P,Q);
-            diagonal_num[diagonal_rank+1]+=NB;
+//            diagonal_num[diagonal_rank+1]+=NB;
+            diagonal_num[diagonal_rank+1]+=block_size[i];
         }
         for(int_t i=0;i<P*Q;i++){
             diagonal_num[i+1]+=diagonal_num[i];
         }
     }
+
+            int *size_ptr = (int *)pangulu_malloc(sizeof(int) * (block_length + 1));
+            size_ptr[0] = 0;
+            for(int i = 1; i < block_length + 1; i++)
+            {
+                size_ptr[i] = size_ptr[i-1] + block_size[i-1];
+            }
     pangulu_Bcast_vector(diagonal_num,P*Q+1,0);
     if(rank==0){
-        save_vector=(calculate_type *)pangulu_malloc(sizeof(calculate_type)*(block_length*NB));
+//        save_vector=(calculate_type *)pangulu_malloc(sizeof(calculate_type)*(block_length*NB));
+        save_vector=(calculate_type *)pangulu_malloc(sizeof(calculate_type)*(size_ptr[block_length]));
 
         int_t *save_diagonal_num=(int_t *)pangulu_malloc(sizeof(int_t)*(P*Q+1));
         for(int_t i=0;i<P*Q+1;i++){
             save_diagonal_num[i]=diagonal_num[i];
         }
         for(int_t i=0;i<block_length;i++){
-            int_t now_length=((i+1)*NB)>N?(N-i*NB):NB;
+//            int_t now_length=((i+1)*NB)>N?(N-i*NB):NB;
+            int_t now_length=block_size[i];
             int_t now_add_rank=calculate_diagonal_rank(i,P,Q);
             calculate_type *begin_diagnoal=save_vector+save_diagonal_num[now_add_rank];
-            calculate_type *vector_begin=vector->value+i*NB;
+//            calculate_type *vector_begin=vector->value+i*NB;
+            calculate_type *vector_begin=vector->value+size_ptr[i];
             for(int_t j=0;j<now_length;j++){
                 begin_diagnoal[j]=vector_begin[j];
             }
-            save_diagonal_num[now_add_rank]+=NB;
+//            save_diagonal_num[now_add_rank]+=NB;
+            save_diagonal_num[now_add_rank]+=block_size[i];
         }
         
         for (int_t i = 1; i < P * Q; i++)
@@ -70,20 +85,26 @@ void pangulu_sptrsv_preprocess(pangulu_block_common *block_common,
     for(int_t i=0;i<rank_col_length;i++){
         diagonal_flag[i]=0;
     }
+
+    int max_value = max_blocksize_value(block_size,block_length);
     for(int_t i = offset_col_init,now_diagonal_num=0,k=0; i < block_length; i+=Q,k++){
         int_t offset_row=calculate_offset(offset_row_init,i,P);
         pangulu_vector *new_vector=(pangulu_vector *)pangulu_malloc(sizeof(pangulu_vector));
-        pangulu_init_pangulu_vector(new_vector,NB*vector_number);
+//        pangulu_init_pangulu_vector(new_vector,NB*vector_number);
+        pangulu_init_pangulu_vector(new_vector,max_value*vector_number);
         Big_col_vector[k]=new_vector;
         if(offset_row==0){
             diagonal_flag[k]=1;
             for(int_t vector_index=0;vector_index<vector_number;vector_index++){
-                calculate_type *now_value=vector_index*NB+new_vector->value;
-                for(int_t j=0;j<NB;j++){
+//                calculate_type *now_value=vector_index*NB+new_vector->value;
+                calculate_type *now_value=size_ptr[vector_index]+new_vector->value;
+//                for(int_t j=0;j<NB;j++){
+                for(int_t j=0;j<block_size[i];j++){
                     now_value[j]=save_vector[now_diagonal_num+j];
                 }
             }
-            now_diagonal_num+=NB;
+//            now_diagonal_num+=NB;
+            now_diagonal_num+=block_size[i];
             // if(rank==0){
             //     pangulu_display_pangulu_vector(new_vector);
             // }
@@ -95,7 +116,8 @@ void pangulu_sptrsv_preprocess(pangulu_block_common *block_common,
     pangulu_vector **Big_row_vector=(pangulu_vector **)pangulu_malloc(sizeof(pangulu_vector*)*rank_row_length);
     for(int_t i = 0; i < rank_row_length; i++){
         pangulu_vector *new_vector=(pangulu_vector *)pangulu_malloc(sizeof(pangulu_vector));
-        pangulu_init_pangulu_vector(new_vector,NB*vector_number);
+//        pangulu_init_pangulu_vector(new_vector,NB*vector_number);
+        pangulu_init_pangulu_vector(new_vector,max_value*vector_number);
         Big_row_vector[i]=new_vector;
     }
     
@@ -328,7 +350,8 @@ void pangulu_sptrsv_preprocess(pangulu_block_common *block_common,
     pangulu_init_pangulu_heap(sptrsv_heap, PANGULU_MAX(L_sum_task_num,U_sum_task_num));
     
     pangulu_vector *S_vector=(pangulu_vector *)malloc(sizeof(pangulu_vector));
-    pangulu_init_pangulu_vector(S_vector,NB);
+//    pangulu_init_pangulu_vector(S_vector,NB);
+    pangulu_init_pangulu_vector(S_vector,max_value);
 
     if(rank==-1){
         printf("\ndiagonal_flag:\n");
@@ -422,6 +445,10 @@ void L_pangulu_sptrsv_receive_message(MPI_Status status,
                                     pangulu_block_common *block_common,
                                     pangulu_block_Smatrix *block_Smatrix){
         
+    // update by huz
+    int *block_size = block_common->block_size;
+    int32_t block_length = block_common->block_length;
+    //===========================================================
         
         int_32t Q=block_common->Q;
         int_32t NB=block_common->NB;
@@ -432,12 +459,15 @@ void L_pangulu_sptrsv_receive_message(MPI_Status status,
         //printf("rank %d save col %ld receive id %d\n",RANK,col,receive_id);
         int_t *diagonal_flag=block_Smatrix->diagonal_flag;
         pangulu_vector *col_vector=block_Smatrix->Big_col_vector[coloffset];
+    int max_value = max_blocksize_value(block_size,block_length);
         if(diagonal_flag[coloffset]==0){
-            pangulu_recv_pangulu_vector_value(col_vector,receive_id,tag,NB);
+//            pangulu_recv_pangulu_vector_value(col_vector,receive_id,tag,NB);
+            pangulu_recv_pangulu_vector_value(col_vector,receive_id,tag,max_value);
         }
         else{
             pangulu_vector *save_vector=block_Smatrix->save_vector;
-            pangulu_recv_pangulu_vector_value(save_vector,receive_id,tag,NB);
+//            pangulu_recv_pangulu_vector_value(save_vector,receive_id,tag,NB);
+            pangulu_recv_pangulu_vector_value(save_vector,receive_id,tag,max_value);
             pangulu_vector_sub(col_vector,save_vector);
         }
 
@@ -470,12 +500,16 @@ void L_pangulu_sptrsv_work(compare_struct *flag,
     int_32t block_length=block_common->block_length;
     int_32t NB=block_common->NB;
     int_32t rank=block_common->rank;
+    // update by huz
+    int *block_size = block_common->block_size;
+    //===========================================================
 
     //printf("rank %d do sptrsv kernel row %ld col %ld kernel id %ld\n",rank,row,col,kernel_id);
 
     pangulu_vector *row_vector=block_Smatrix->Big_row_vector[row/P];
     pangulu_vector *col_vector=block_Smatrix->Big_col_vector[col/Q];
         
+    int max_value = max_blocksize_value(block_size,block_length);
     pangulu_zero_pangulu_vector(save_vector);
     if(kernel_id==0){
         int_t mapper_index=block_Smatrix->mapper_Big_pangulu_Smatrix[block_length*row+col];
@@ -491,8 +525,10 @@ void L_pangulu_sptrsv_work(compare_struct *flag,
             int_32t diagonal_rank=row%P*Q+row%Q;
             int_32t diagonal_task=row;
             //printf("rank %d send rank %d row %d\n",RANK,diagonal_rank,diagonal_task);   
+//            pangulu_isend_pangulu_vector_value(row_vector,
+//                                           diagonal_rank,diagonal_task,NB);
             pangulu_isend_pangulu_vector_value(row_vector,
-                                           diagonal_rank,diagonal_task,NB);
+                                           diagonal_rank,diagonal_task,max_value);
         }
         return ;
     }
@@ -514,8 +550,10 @@ void L_pangulu_sptrsv_work(compare_struct *flag,
             if(L_send_flag[k-1]==1){
                 int32_t diagonal_rank=(rank+k*Q)%(P*Q);
                 //printf("rank %d send rank %d row %d\n",RANK,diagonal_rank,diagonal_task);   
+//                pangulu_isend_pangulu_vector_value(col_vector,
+//                                               diagonal_rank,diagonal_task,NB);
                 pangulu_isend_pangulu_vector_value(col_vector,
-                                               diagonal_rank,diagonal_task,NB); 
+                                               diagonal_rank,diagonal_task,max_value);
             }
         }
         return ;
@@ -605,6 +643,10 @@ void U_pangulu_sptrsv_receive_message(MPI_Status status,
                                     pangulu_block_Smatrix *block_Smatrix){
         
         
+    // update by huz
+    int *block_size = block_common->block_size;
+    int_32t block_length = block_common->block_length;
+    //===========================================================
         int_32t Q=block_common->Q;
         int_32t NB=block_common->NB;
         int_t receive_id=status.MPI_SOURCE;    
@@ -614,12 +656,15 @@ void U_pangulu_sptrsv_receive_message(MPI_Status status,
         //printf("rank %d save col %ld receive id %d\n",RANK,col,receive_id);
         int_t *diagonal_flag=block_Smatrix->diagonal_flag;
         pangulu_vector *col_vector=block_Smatrix->Big_col_vector[coloffset];
+    int max_value = max_blocksize_value(block_size,block_length);
         if(diagonal_flag[coloffset]==0){
-            pangulu_recv_pangulu_vector_value(col_vector,receive_id,tag,NB);
+//            pangulu_recv_pangulu_vector_value(col_vector,receive_id,tag,NB);
+            pangulu_recv_pangulu_vector_value(col_vector,receive_id,tag,max_value);
         }
         else{
             pangulu_vector *save_vector=block_Smatrix->save_vector;
-            pangulu_recv_pangulu_vector_value(save_vector,receive_id,tag,NB);
+//            pangulu_recv_pangulu_vector_value(save_vector,receive_id,tag,NB);
+            pangulu_recv_pangulu_vector_value(save_vector,receive_id,tag,max_value);
             pangulu_vector_sub(col_vector,save_vector);
         }
 
@@ -643,6 +688,9 @@ void U_pangulu_sptrsv_work(compare_struct *flag,
                          pangulu_block_common *block_common,
                          pangulu_block_Smatrix *block_Smatrix,
                          pangulu_vector *save_vector){
+    // update by huz
+    int *block_size = block_common->block_size;
+    //===========================================================
     int_t kernel_id=flag->kernel_id;
     int_t row=flag->row;
     int_t col=flag->col;
@@ -651,6 +699,7 @@ void U_pangulu_sptrsv_work(compare_struct *flag,
     int_32t block_length=block_common->block_length;
     int_32t NB=block_common->NB;
     int_32t rank=block_common->rank;
+    int max_value = max_blocksize_value(block_size,block_length);
 
     //printf("rank %d do sptrsv kernel row %ld col %ld kernel id %ld\n",rank,row,col,kernel_id);
 
@@ -670,8 +719,10 @@ void U_pangulu_sptrsv_work(compare_struct *flag,
         if(U_row_task_nnz[rowindex]==0){
             int_32t diagonal_rank=row%P*Q+row%Q;
             int_32t diagonal_task=row;
+//            pangulu_isend_pangulu_vector_value(row_vector,
+//                                           diagonal_rank,diagonal_task,NB);
             pangulu_isend_pangulu_vector_value(row_vector,
-                                           diagonal_rank,diagonal_task,NB);
+                                           diagonal_rank,diagonal_task,max_value);
         }
         return ;
     }
@@ -688,8 +739,10 @@ void U_pangulu_sptrsv_work(compare_struct *flag,
             if(U_send_flag[k-1]==1){
                 int32_t diagonal_rank=(rank+(P-k)*Q)%(P*Q);
                 //printf("rank %d send rank %d row %d\n",RANK,diagonal_rank,diagonal_task);   
+//                pangulu_isend_pangulu_vector_value(col_vector,
+//                                               diagonal_rank,diagonal_task,NB);
                 pangulu_isend_pangulu_vector_value(col_vector,
-                                               diagonal_rank,diagonal_task,NB); 
+                                               diagonal_rank,diagonal_task,max_value);
             }
         }
         return ;
@@ -776,6 +829,10 @@ void pangulu_sptrsv_vector_gather(pangulu_block_common *block_common,
                                   pangulu_block_Smatrix *block_Smatrix,
                                   pangulu_vector *vector){
     
+    // update by huz
+    int *block_size = block_common->block_size;
+    //===========================================================
+
     int_t N=block_common->N;
     int_32t vector_number=1;
     int_32t rank=block_common->rank;
@@ -797,7 +854,8 @@ void pangulu_sptrsv_vector_gather(pangulu_block_common *block_common,
         }
         for(int_t i=0;i<block_length;i++){
             int_t diagonal_rank=calculate_diagonal_rank(i,P,Q);
-            diagonal_num[diagonal_rank+1]+=NB;
+//            diagonal_num[diagonal_rank+1]+=NB;
+            diagonal_num[diagonal_rank + 1] += block_size[i];
         }
         for(int_t i=0;i<P*Q;i++){
             diagonal_num[i+1]+=diagonal_num[i];
@@ -820,12 +878,15 @@ void pangulu_sptrsv_vector_gather(pangulu_block_common *block_common,
         if(offset_row==0){
             diagonal_flag[k]=1;
             for(int_t vector_index=0;vector_index<vector_number;vector_index++){
-                calculate_type *now_value=vector_index*NB+new_vector->value;
-                for(int_t j=0;j<NB;j++){
+//                calculate_type *now_value=vector_index*NB+new_vector->value;
+                calculate_type *now_value = vector_index * block_size[i] + new_vector->value;
+//                for(int_t j=0;j<NB;j++){
+                for(int_t j=0;j<block_size[i];j++){
                     save_vector[now_diagonal_num+j]=now_value[j];
                 }
             }
-            now_diagonal_num+=NB;
+            now_diagonal_num += block_size[i];
+            //now_diagonal_num+=NB;
         }
     }
     
@@ -841,20 +902,30 @@ void pangulu_sptrsv_vector_gather(pangulu_block_common *block_common,
         pangulu_send_vector_value(save_vector,diagonal_num[rank+1]-diagonal_num[rank], 0, rank);
     }
 
+
+            int *size_ptr = (int *)pangulu_malloc(sizeof(int) * (block_length + 1));
+            size_ptr[0] = 0;
+            for(int i = 1; i < block_length + 1; i++)
+            {
+                size_ptr[i] = size_ptr[i-1] + block_size[i-1];
+            }
     if(rank==0){
         int_t *save_diagonal_num=(int_t *)pangulu_malloc(sizeof(int_t)*(P*Q+1));
         for(int_t i=0;i<P*Q+1;i++){
             save_diagonal_num[i]=diagonal_num[i];
         }
         for(int_t i=0;i<block_length;i++){
-            int_t now_length=((i+1)*NB)>N?(N-i*NB):NB;
+//            int_t now_length=((i+1)*NB)>N?(N-i*NB):NB;
+            int_t now_length=block_size[i];
             int_t now_add_rank=calculate_diagonal_rank(i,P,Q);
             calculate_type *begin_diagnoal=save_vector+save_diagonal_num[now_add_rank];
-            calculate_type *vector_begin=vector->value+i*NB;
+//            calculate_type *vector_begin=vector->value+i*NB;
+            calculate_type *vector_begin=vector->value+size_ptr[i];
             for(int_t j=0;j<now_length;j++){
                 vector_begin[j]=begin_diagnoal[j];
             }
-            save_diagonal_num[now_add_rank]+=NB;
+//            save_diagonal_num[now_add_rank]+=NB;
+            save_diagonal_num[now_add_rank] += block_size[i];
         }
         free(save_diagonal_num);
     }

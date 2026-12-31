@@ -2,7 +2,7 @@
 
 #define PANGULU_SYMBOLIC_H
 
-#define MAX_SLAB_PER_BLOCK 5
+#define MAX_SLAB_PER_BLOCK 8
 #define SLAB_SIZE 2048
 
 void
@@ -151,7 +151,7 @@ void add_prune(node *prune,node *prune_next,int_t num,int_t num_value,int_t p)
    p2->next= &prune_next[p];
 }
 
-void fill_in_sym_prune(int_t n,int_t nnz,int_32t *ai, int_t *ap,int_t **L_rowpointer,int_32t **L_columnindex,int_t **U_rowpointer,int_32t **U_columnindex)
+void fill_in_sym_prune(int_t n,int_t nnz,int_32t *ai, int_t *ap,int_t **L_rowpointer,int_32t **L_columnindex,int_t **U_rowpointer,int_32t **U_columnindex,pangulu_partition_symbolic_cache *partition_cache)
 {
 
     struct timeval GET_TIME_START;
@@ -265,8 +265,8 @@ void fill_in_sym_prune(int_t n,int_t nnz,int_32t *ai, int_t *ap,int_t **L_rowpoi
         free(prune_next);
         double symbolic_time=pangulu_time_check_end(&GET_TIME_START);
         SYMBOLIC_NNZ=L_size*2-n;
-        printf("Symbolic L + U NNZ = %ld\n",L_size*2-n);
-        printf("the symbolic time is %lf s\n",symbolic_time);
+        if (pangulu_log_verbose()) printf("Symbolic L + U NNZ = %ld\n",L_size*2-n);
+        if (pangulu_log_verbose()) printf("the symbolic time is %lf s\n",symbolic_time);
 
         int_t  *U_c_ptr=NULL;
         int_32t  *U_r_idx=NULL;
@@ -295,6 +295,7 @@ void fill_in_sym_prune(int_t n,int_t nnz,int_32t *ai, int_t *ap,int_t **L_rowpoi
 #endif
            
         pangulu_sort_pangulu_matrix(n,L_c_ptr,L_r_idx);
+        pangulu_partition_symbolic_cache_init(partition_cache,(int)n,SLAB_SIZE,L_size);
         *L_rowpointer=L_c_ptr;
         *L_columnindex=L_r_idx;
         
@@ -306,10 +307,13 @@ void fill_in_sym_prune(int_t n,int_t nnz,int_32t *ai, int_t *ap,int_t **L_rowpoi
         }
         for(int_t i=0;i<n;i++){
             for(int_t j=L_c_ptr[i];j<L_c_ptr[i+1];j++){
+                /* Reuse U=L^T construction traversal to generate caches. */
+                pangulu_partition_symbolic_cache_add_l_entry(partition_cache,(int)i,(int)L_r_idx[j]);
                 if(L_r_idx[j]!=i){
                     U_c_ptr[L_r_idx[j]+1]++;
                 }
             }
+            pangulu_partition_symbolic_cache_finish_column(partition_cache,(int)i);
         }
         for(int_t i=0;i<n;i++){
             U_c_ptr[i+1]+=U_c_ptr[i];
@@ -621,6 +625,7 @@ void fill_in_2_no_sort_pruneL(int_t n,int_t nnz,int_32t *ai, int_t *ap,int_t **L
 
 
 void pangulu_symbolic(pangulu_Smatrix *matrix,pangulu_block_Smatrix *block_Smatrix,pangulu_block_common *block_common, pangulu_common *common){
+    const double symbolic_wall_start = MPI_Wtime();
     int_t **L_rowpointer=&(block_Smatrix->L_rowpointer);
     int_32t **L_columnindex=&(block_Smatrix->L_columnindex);
     int_t **U_rowpointer=&(block_Smatrix->U_rowpointer);
@@ -628,12 +633,13 @@ void pangulu_symbolic(pangulu_Smatrix *matrix,pangulu_block_Smatrix *block_Smatr
 #ifndef symmetric    
     fill_in_2_no_sort_pruneL(matrix->row,matrix->nnz,matrix->columnindex,matrix->rowpointer,L_rowpointer,L_columnindex,U_rowpointer,U_columnindex);
 #else
-    
+    pangulu_partition_symbolic_cache partition_cache;
+    memset(&partition_cache,0,sizeof(partition_cache));
     int_t *new_rowpointer=NULL;
     int_32t *new_columnindex=NULL;
     int_t new_nnz;
     at_plus_a_dist(matrix->row,matrix->nnz,matrix->rowpointer,matrix->columnindex,&new_nnz,&new_rowpointer,&new_columnindex);
-    fill_in_sym_prune(matrix->row,new_nnz,new_columnindex,new_rowpointer,L_rowpointer,L_columnindex,U_rowpointer,U_columnindex);
+    fill_in_sym_prune(matrix->row,new_nnz,new_columnindex,new_rowpointer,L_rowpointer,L_columnindex,U_rowpointer,U_columnindex,&partition_cache);
 
     int_32t N = matrix->row;
     int_t *symbolic_bptr = (int_t *)pangulu_malloc(sizeof(int_t) * (N + 1));
@@ -643,8 +649,8 @@ void pangulu_symbolic(pangulu_Smatrix *matrix,pangulu_block_Smatrix *block_Smatr
 
     U_symbolic_rowptr = block_Smatrix->U_rowpointer;
     L_symbolic_rowptr = block_Smatrix->L_rowpointer;
-    printf("U_nnz = %d\n",U_symbolic_rowptr[N]);
-    printf("L_nnz = %d\n",L_symbolic_rowptr[N]);
+    if (pangulu_log_verbose()) printf("U_nnz = %ld\n",U_symbolic_rowptr[N]);
+    if (pangulu_log_verbose()) printf("L_nnz = %ld\n",L_symbolic_rowptr[N]);
     
     int32_t *L_symbolic_colidx = NULL;
     L_symbolic_colidx = block_Smatrix->L_columnindex;
@@ -665,7 +671,8 @@ void pangulu_symbolic(pangulu_Smatrix *matrix,pangulu_block_Smatrix *block_Smatr
     for (int_t i = 0; i < N; i++) {
 	    calculate_sum[i + 1] = calculate_sum[i] + (tmp_index[i] * (L_symbolic_rowptr[i + 1] - L_symbolic_rowptr[i]));
     }
-    printf("Flops: %lld \n", calculate_sum[N] * 2);
+    if (pangulu_log_verbose()) printf("Flops: %ld \n", calculate_sum[N] * 2);
+    FLOP = calculate_sum[N] * 2;
     free(tmp_index);
 /*    
     int *flag = (int *)pangulu_malloc(sizeof(int) * N / 8096);
@@ -706,11 +713,134 @@ void pangulu_symbolic(pangulu_Smatrix *matrix,pangulu_block_Smatrix *block_Smatr
     ptr[block_common->block_length] = N;
     block_common->ptr = ptr;
 */
+    /* Partition wall time includes all decision allocations, model work,
+     * search, ptr[] finalization and decision-cache destruction. */
+    const double partition_wall_start = MPI_Wtime();
     int block_id = 0;
+    int_t *ptr = NULL;
+    pangulu_partition_greedy_stats greedy_stats;
+    const char *partition_mode = getenv("PANGULU_PARTITION_MODE");
+    int use_greedy = !(partition_mode && (strcmp(partition_mode, "legacy") == 0 || strcmp(partition_mode, "task_view") == 0));
+    int greedy_ok = use_greedy && pangulu_partition_build_greedy_v1(
+        N, SLAB_SIZE, MAX_SLAB_PER_BLOCK, &partition_cache,
+        L_symbolic_rowptr,L_symbolic_colidx,U_symbolic_rowptr,U_symbolic_colidx,
+        &ptr, &block_id, &greedy_stats);
+    if (greedy_ok)
+    {
+        const char *partition_algorithm = getenv("PANGULU_PARTITION_ALGORITHM");
+        if (partition_algorithm == NULL || partition_algorithm[0] == 0) partition_algorithm = "greedy";
+        const int partition_is_backward = strcmp(partition_algorithm, "greedy_backward") == 0 || strcmp(partition_algorithm, "greedy_backward_cached") == 0 || strcmp(partition_algorithm, "window_exact_global") == 0;
+        /* Report the exact predictor selected inside the backward builder. */
+        const char *backward_cost_model = greedy_stats.backward_model_id == PANGULU_PARTITION_EXACT_V4_2_ABCD
+            ? (greedy_stats.backward_optimized?"v4_2_abcd_direct_log_mixed_suffix_interval_cached":"v4_2_abcd_direct_log_mixed_suffix")
+            : (greedy_stats.backward_optimized?"v4_1_roofline_residual_mixed_suffix_interval_cached":"v4_1_roofline_residual_mixed_suffix");
+        const char *partition_cost_model = partition_is_backward
+            ? backward_cost_model
+            : (strcmp(partition_algorithm, "greedy_forward_exact") == 0
+               ? (pangulu_partition_model_v4_2_direct_log_enabled()?"v4_2_direct_log_base_suffix":"v4_1_exact_base_suffix")
+               : (strcmp(partition_algorithm, "exhaustive_mixed_oracle") == 0
+                  ? (greedy_stats.backward_model_id == PANGULU_PARTITION_EXACT_V4_2_ABCD?"v4_2_direct_log_mixed_exhaustive_oracle":"v4_1_exact_mixed_exhaustive_oracle") : "aggregate_light"));
+        printf("partition greedy v1: algorithm=%s cost_model=%s P=%d max_num=%d base_blocks=%d selected_blocks=%d candidates=%ld build=%.3f ms search=%.3f ms predicted=%.6f ms\n",
+               partition_algorithm, partition_cost_model, SLAB_SIZE, MAX_SLAB_PER_BLOCK, greedy_stats.base_blocks,
+               greedy_stats.selected_blocks, greedy_stats.candidates,
+               greedy_stats.build_seconds * 1000.0,
+               greedy_stats.search_seconds * 1000.0, greedy_stats.predicted_ms);
+        if (pangulu_partition_verbose()) printf("partition hierarchy timing: mode=observe summary_build=%.3f ms base_predict=%.3f ms build_control=%.3f ms cheap_feature=%.3f ms cheap_predict=%.3f ms candidate_summary=%.3f ms exact_predict=%.3f ms gate=%.3f ms search_control=%.3f ms decision_internal=%.3f ms\n",
+               greedy_stats.summary_build_seconds * 1000.0,
+               greedy_stats.base_predict_seconds * 1000.0,
+               (greedy_stats.build_seconds - greedy_stats.summary_build_seconds - greedy_stats.base_predict_seconds) * 1000.0,
+               greedy_stats.cheap_feature_seconds * 1000.0,
+               greedy_stats.cheap_predict_seconds * 1000.0,
+               greedy_stats.candidate_summary_seconds * 1000.0,
+               greedy_stats.exact_predict_seconds * 1000.0,
+               greedy_stats.gate_seconds * 1000.0,
+               greedy_stats.search_control_seconds * 1000.0,
+               (greedy_stats.build_seconds + greedy_stats.search_seconds) * 1000.0);
+        if (strcmp(partition_algorithm, "greedy_gated") == 0)
+        {
+            printf("partition gated coarse filter: topk=%d epsilon_points=%.3f anchor_width=2 steps=%ld coarse_candidates=%ld exact_candidates=%ld retention=%.3f%% avg_exact_candidates=%.3f\n",
+                   greedy_stats.gate_topk, 100.0 * greedy_stats.gate_epsilon,
+                   greedy_stats.gate_steps, greedy_stats.coarse_candidates,
+                   greedy_stats.coarse_survivors,
+                   greedy_stats.coarse_candidates > 0 ? 100.0 * greedy_stats.coarse_survivors / greedy_stats.coarse_candidates : 0.0,
+                   greedy_stats.gate_steps > 0 ? (double)greedy_stats.coarse_survivors / greedy_stats.gate_steps : 0.0);
+        }
+        else if (strcmp(partition_algorithm, "greedy_enum") == 0)
+        {
+        printf("partition coarse gate: mode=offline_oracle source=base_prefix topk=%d epsilon_points=%.3f steps=%ld candidates=%ld survivors=%ld retention=%.3f%% avg_candidates=%.3f avg_survivors=%.3f\n",
+               greedy_stats.gate_topk, 100.0 * greedy_stats.gate_epsilon,
+               greedy_stats.gate_steps, greedy_stats.coarse_candidates,
+               greedy_stats.coarse_survivors,
+               greedy_stats.coarse_candidates > 0 ? 100.0 * greedy_stats.coarse_survivors / greedy_stats.coarse_candidates : 0.0,
+               greedy_stats.gate_steps > 0 ? (double)greedy_stats.coarse_candidates / greedy_stats.gate_steps : 0.0,
+               greedy_stats.gate_steps > 0 ? (double)greedy_stats.coarse_survivors / greedy_stats.gate_steps : 0.0);
+        printf("partition coarse ranking: top1_hits=%ld top1_coverage=%.3f%% top1_regret_avg=%.3f points top1_regret_max=%.3f points top2_hits=%ld top2_coverage=%.3f%% top2_regret_avg=%.3f points top2_regret_max=%.3f points top4_hits=%ld top4_coverage=%.3f%% top4_regret_avg=%.3f points top4_regret_max=%.3f points\n",
+               greedy_stats.coarse_top1_hits,
+               greedy_stats.gate_steps > 0 ? 100.0 * greedy_stats.coarse_top1_hits / greedy_stats.gate_steps : 0.0,
+               greedy_stats.gate_steps > 0 ? 100.0 * greedy_stats.coarse_top1_regret_sum / greedy_stats.gate_steps : 0.0,
+               100.0 * greedy_stats.coarse_top1_regret_max,
+               greedy_stats.coarse_top2_hits,
+               greedy_stats.gate_steps > 0 ? 100.0 * greedy_stats.coarse_top2_hits / greedy_stats.gate_steps : 0.0,
+               greedy_stats.gate_steps > 0 ? 100.0 * greedy_stats.coarse_top2_regret_sum / greedy_stats.gate_steps : 0.0,
+               100.0 * greedy_stats.coarse_top2_regret_max,
+               greedy_stats.coarse_top4_hits,
+               greedy_stats.gate_steps > 0 ? 100.0 * greedy_stats.coarse_top4_hits / greedy_stats.gate_steps : 0.0,
+               greedy_stats.gate_steps > 0 ? 100.0 * greedy_stats.coarse_top4_regret_sum / greedy_stats.gate_steps : 0.0,
+               100.0 * greedy_stats.coarse_top4_regret_max);
+        }
+        else if (strcmp(partition_algorithm, "greedy") == 0)
+        {
+            printf("partition binary gate: low=%.3f%% high=%.3f%% exact_threshold=%.3f%% boundaries=%ld direct_merge=%ld direct_cut=%ld refine_calls=%ld refine_rate=%.3f%% refine_merge=%ld refine_cut=%ld v4_success=%ld v4_fallback=%ld hard_cap=%ld\n",
+                   100.0 * greedy_stats.binary_low_ratio, 100.0 * greedy_stats.binary_high_ratio,
+                   100.0 * PANGULU_PARTITION_GREEDY_MIN_BENEFIT_RATIO,
+                   greedy_stats.binary_boundaries, greedy_stats.binary_direct_merge,
+                   greedy_stats.binary_direct_cut, greedy_stats.binary_refine_calls,
+                   greedy_stats.binary_boundaries > 0 ? 100.0 * greedy_stats.binary_refine_calls / greedy_stats.binary_boundaries : 0.0,
+                   greedy_stats.binary_refine_merge, greedy_stats.binary_refine_cut,
+                   greedy_stats.v4_refine_success, greedy_stats.v4_refine_fallback,
+                   greedy_stats.binary_hard_cap);
+        }
+        else if (partition_is_backward)
+        {
+            printf("partition backward model: name=%s selection=%s\n",pangulu_partition_exact_model_name((enum pangulu_partition_exact_model)greedy_stats.backward_model_id),
+                   greedy_stats.backward_model_explicit?"explicit":"default_legacy");
+            printf("partition backward exact: direction=right_to_left threshold=%.3f%% boundaries=%ld merges=%ld keeps=%ld hard_cap=%ld v4_success=%ld suffix_cost_cache=enabled interval_cache=%s hits=%ld misses=%ld build=%.3f_ms cache_threads=%d task_threads=%d\n",
+                   100.0 * PANGULU_PARTITION_GREEDY_MIN_BENEFIT_RATIO,
+                   greedy_stats.binary_boundaries, greedy_stats.binary_refine_merge,
+                   greedy_stats.binary_refine_cut, greedy_stats.binary_hard_cap,
+                   greedy_stats.v4_refine_success,
+                   greedy_stats.backward_optimized?"enabled":"disabled",
+                   greedy_stats.interval_cache_hits,greedy_stats.interval_cache_misses,
+                   greedy_stats.interval_cache_build_seconds*1000.0,
+                   pangulu_partition_cache_threads(8),pangulu_partition_task_threads(64));
+        }
+        else if (strcmp(partition_algorithm, "greedy_forward_exact") == 0)
+        {
+            printf("partition forward exact: direction=left_to_right threshold=%.3f%% boundaries=%ld merges=%ld keeps=%ld hard_cap=%ld v4_success=%ld light_gate=disabled\n",
+                   100.0 * PANGULU_PARTITION_GREEDY_MIN_BENEFIT_RATIO,
+                   greedy_stats.binary_boundaries, greedy_stats.binary_refine_merge,
+                   greedy_stats.binary_refine_cut, greedy_stats.binary_hard_cap,
+                   greedy_stats.v4_refine_success);
+        }
+        if (strcmp(partition_algorithm, "uniform_nb") == 0)
+        {
+            printf("partition uniform NB: selected_NB=%d width=%d max_trained_NB=%d baseline=%.6f ms best=%.6f ms benefit=%.3f%% threshold=%.3f%%\n",
+                   greedy_stats.selected_nb, greedy_stats.selected_uniform_width, greedy_stats.uniform_max_nb,
+                   greedy_stats.uniform_baseline_ms, greedy_stats.uniform_best_ms,
+                   100.0 * greedy_stats.uniform_benefit_ratio,
+                   100.0 * PANGULU_PARTITION_GREEDY_MIN_BENEFIT_RATIO);
+        }
+    }
+    else
+    {
+    printf("partition task model: mode=%s hardware=%s P=%d max_num=%d\n",
+           pangulu_partition_model_v4_2_direct_log_enabled()?"v4_2_direct_log":(pangulu_partition_model_v4_1_enabled()?"v4_1_exact":"light"),
+           pangulu_partition_model_v4_2_direct_log_enabled()?PANGULU_PARTITION_XGBOOST_V4_2_DIRECT_LOG_HARDWARE_ID:(pangulu_partition_model_v4_1_enabled()?PANGULU_PARTITION_XGBOOST_V4_1_HARDWARE_ID:"legacy"),
+           SLAB_SIZE,MAX_SLAB_PER_BLOCK);
     int acc_rows = 0;
     int acc_slabs = 0;
     int max_blocks = (N + SLAB_SIZE - 1) / SLAB_SIZE + 1;
-    int_t *ptr = (int_t *)pangulu_malloc(sizeof(int_t) * (max_blocks + 1));
+    ptr = (int_t *)pangulu_malloc(sizeof(int_t) * (max_blocks + 1));
 
     ptr[0] = 0;
     double partition_decision_seconds = 0.0;
@@ -794,11 +924,52 @@ void pangulu_symbolic(pangulu_Smatrix *matrix,pangulu_block_Smatrix *block_Smatr
         block_id++;
         ptr[block_id] = N;
     }
+    } /* legacy/fallback partitioner */
+    pangulu_partition_symbolic_cache_destroy(&partition_cache);
 
 //    printf("block_id = %d\n",block_id);
     ptr = (int_t *)realloc(ptr,sizeof(int_t)*(block_id+1));
     block_common->block_length = block_id;
     block_common->ptr = ptr;
+    if (common->cut_num >= 0 && common->cut_pos != NULL)
+    {
+        int manual_ok = 1;
+        int manual_len = common->cut_num + 2;
+        if (common->cut_pos[0] != 0 || common->cut_pos[manual_len - 1] != N) manual_ok = 0;
+        for (int q = 1; manual_ok && q < manual_len; q++)
+            if (common->cut_pos[q] <= common->cut_pos[q - 1] || common->cut_pos[q] > N) manual_ok = 0;
+        if (!manual_ok)
+        {
+            fprintf(stderr, "invalid manual partition ptr: expected monotonic ptr[0]=0 ptr[end]=%ld\n", (long)N);
+            MPI_Abort(MPI_COMM_WORLD, 3);
+        }
+        int_t *manual_ptr = (int_t *)pangulu_malloc(sizeof(int_t) * manual_len);
+        for (int q = 0; q < manual_len; q++) manual_ptr[q] = common->cut_pos[q];
+        free(block_common->ptr);
+        block_common->block_length = manual_len - 1;
+        block_common->ptr = manual_ptr;
+        ptr = manual_ptr;
+        block_id = manual_len - 1;
+        printf("partition manual ptr override: cuts=%d block_length=%d\n", common->cut_num, block_common->block_length);
+    }
+    const char *partition_ptr_audit_path = getenv("PANGULU_PARTITION_PTR_AUDIT");
+    if (partition_ptr_audit_path != NULL && partition_ptr_audit_path[0] != '\0')
+    {
+        FILE *partition_ptr_audit_fp = fopen(partition_ptr_audit_path, "w");
+        if (partition_ptr_audit_fp != NULL)
+        {
+            fprintf(partition_ptr_audit_fp, "block_index,ptr\n");
+            for (int q = 0; q <= block_common->block_length; q++)
+                fprintf(partition_ptr_audit_fp, "%d,%ld\n", q, (long)block_common->ptr[q]);
+            fclose(partition_ptr_audit_fp);
+        }
+        else
+        {
+            fprintf(stderr, "warning: failed to open PANGULU_PARTITION_PTR_AUDIT=%s\n", partition_ptr_audit_path);
+        }
+    }
+    const double partition_wall_ms = (MPI_Wtime() - partition_wall_start) * 1000.0;
+    printf("wall_clock partition_decision_total_ms=%.3f\n", partition_wall_ms);
 
 //    block_common->block_length = common->cut_num + 1;
 //    block_common->ptr = common->cut_pos;
@@ -828,6 +999,8 @@ void pangulu_symbolic(pangulu_Smatrix *matrix,pangulu_block_Smatrix *block_Smatr
     free(Num);
     free(new_rowpointer);
     free(new_columnindex);
+    const double symbolic_wall_ms = (MPI_Wtime() - symbolic_wall_start) * 1000.0;
+    printf("wall_clock symbolic_total_ms=%.3f\n", symbolic_wall_ms);
 //    printf("L_nnz = %d\n",block_Smatrix->L_rowpointer[N]);
 /*    free(U_symbolic_rowptr);
     free(L_symbolic_rowptr);

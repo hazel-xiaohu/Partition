@@ -5,6 +5,8 @@
 #include "pangulu_utils.h"
 #include "pangulu_kernel_interface.h"
 #include "pangulu_heap.h"
+
+static int pangulu_refactor_iteration_active = 1;
 #include "pangulu_time.h"
 
 #ifdef OVERLAP
@@ -601,6 +603,9 @@ void pangulu_numerical_work(compare_struct *flag,
     int_t row = flag->row;
     int_t col = flag->col;
     int_t level = flag->task_level;
+    const char *refactor_trace = getenv("PANGULU_REFACTOR_TRACE");
+    const int trace_task = refactor_trace && refactor_trace[0] && refactor_trace[0] != '0' && pangulu_refactor_iteration_active > 1;
+    if (trace_task) { fprintf(stderr, "refactor task begin iter=%d kernel=%ld row=%ld col=%ld level=%ld\n", pangulu_refactor_iteration_active, kernel_id, row, col, level); fflush(stderr); }
 //    printf("rank %d do the kernel %ld row is %ld col is %ld level %ld\n",RANK,kernel_id,row,col,level);
 #ifdef VISUALISE
     pangulu_time_check_begin_visual();
@@ -659,6 +664,7 @@ void pangulu_numerical_work(compare_struct *flag,
         printf("error don't have this kernel id %ld\n", kernel_id);
         exit(0);
     }
+    if (trace_task) { fprintf(stderr, "refactor task end iter=%d kernel=%ld row=%ld col=%ld level=%ld\n", pangulu_refactor_iteration_active, kernel_id, row, col, level); fflush(stderr); }
 #ifdef VISUALISE
     double kernel_time = pangulu_time_check_end_visual();
     fprintf(visual_fp, "%d,%ld,%lf,%lf,%lf\n", RANK, kernel_id, pangulu_get_time_begin_visual(), pangulu_get_time_end_visual(), kernel_time);
@@ -1021,16 +1027,27 @@ pthread_mutex_unlock(heap_mutex);
     return NULL;
 }
 
+static pthread_t pangulu_gpu_worker_thread;
+static int pangulu_gpu_worker_active = 0;
+
 void pangulu_create_pthread(pangulu_block_common *block_common,
                             pangulu_block_Smatrix *block_Smatrix)
 {
-    pthread_t pthread;
     thread_param param;
     param.common = block_common;
     param.Smatrix = block_Smatrix;
     // printf("now the rank is %ld %p\n",block_common->rank,block_common);
-    pthread_create(&pthread, NULL, &thread_GPU_work, (void *)(&param));
+    pthread_create(&pangulu_gpu_worker_thread, NULL, &thread_GPU_work, (void *)(&param));
+    pangulu_gpu_worker_active = 1;
     pangulu_bsem_synchronize(block_Smatrix->run_bsem2);
+}
+
+void pangulu_join_pthread(void)
+{
+    if (pangulu_gpu_worker_active) {
+        pthread_join(pangulu_gpu_worker_thread, NULL);
+        pangulu_gpu_worker_active = 0;
+    }
 }
 #endif
 

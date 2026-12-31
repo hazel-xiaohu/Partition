@@ -24,3 +24,24 @@ outputs/
 .idea/
 core
 core.*
+
+# Local runs and experimental build trees
+/artifacts/
+/cuda-*-mathlibs/
+/experiments/*/build*/
+*.orig
+*.bak
+*.before*
+*.tsv
+*.d
+*.so.*
+/.patch_*
+/experiments/*/hb_to_mtx
+/kernel_test/test/getrf
+/kernel_test/test/gessm
+/kernel_test/test/tstrf
+/kernel_test/test/ssssm
+/kernel_test/test/test_matrices/
+!/experiments/*/matrices.csv
+!/experiments/*/*test_matrices.csv
+!/experiments/fixed_nb_oracle_v1/incremental_suitesparse.csv
